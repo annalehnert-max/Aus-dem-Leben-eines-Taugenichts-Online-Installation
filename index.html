@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Zwischen Freiheit und Sehnsucht – Taugenichts-Ausstellung</title>
+<style>
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#101510;
+    color:#f6f1df; font:15px/1.45 Georgia,serif; }
+  canvas { display:block; }
+  #intro,#panel,#hint,#controls,#crosshair { position:fixed; z-index:2; }
+  #intro { inset:0; display:grid; place-items:center; background:linear-gradient(120deg,#101416ee,#17271ddd);
+    text-align:center; padding:24px; }
+  #intro .card { max-width:680px; padding:28px; border:1px solid #dac99a66; background:#111a18e8;
+    box-shadow:0 20px 70px #0009; }
+  h1 { font-size:clamp(28px,5vw,54px); line-height:1.05; font-weight:normal; color:#eddbab; }
+  .subtitle { color:#c5c4ad; }
+  button { color:#171a16; background:#e7d6aa; border:0; padding:12px 18px; cursor:pointer;
+    font:inherit; margin-top:12px; }
+  #hint { top:14px; left:50%; transform:translateX(-50%); padding:8px 13px; border-radius:3px;
+    background:#101715bd; color:#f4edda; pointer-events:none; text-align:center; }
+  #panel { display:none; right:18px; top:18px; max-width:310px; padding:18px; background:#121a17ed;
+    border:1px solid #d8c89588; box-shadow:0 8px 32px #0008; }
+  #panel h2 { color:#ebd7a2; margin:0 25px 8px 0; font-weight:normal; }
+  #close { position:absolute; right:8px; top:5px; margin:0; padding:4px 9px; }
+  #controls { bottom:12px; left:12px; color:#eee8d5; font:12px/1.5 system-ui,sans-serif;
+    background:#101715a8; padding:8px 11px; pointer-events:none; }
+  #crosshair { left:50%; top:50%; width:5px; height:5px; background:#fff9; border-radius:50%;
+    transform:translate(-50%,-50%); pointer-events:none; }
+  #joy { display:none; position:fixed; z-index:3; left:24px; bottom:40px; width:118px; height:118px;
+    border-radius:50%; background:#ffffff1c; border:1px solid #ffffff55; touch-action:none; }
+  #knob { position:absolute; width:42px; height:42px; left:38px; top:38px; border-radius:50%;
+    background:#eddbabbb; }
+  #lookzone { display:none; position:fixed; z-index:1; inset:0 0 0 42%; touch-action:none; }
+  @media (pointer:coarse) {
+    #joy,#lookzone { display:block; }
+    #controls { bottom:8px; left:10px; }
+  }
+</style>
+</head>
+<body>
+<div id="intro">
+  <div class="card">
+    <div class="subtitle">Eine literarische Ausstellung zu Joseph von Eichendorff</div>
+    <h1>Zwischen Freiheit<br>und Sehnsucht</h1>
+    <p>Auf der Suche nach sich selbst</p>
+    <p>Betritt den Raum als Taugenichts. Folge keinem vorgeschriebenen Weg: Erkunde Pflicht, Wanderschaft, Musik, Liebe – und das offene Ende.</p>
+    <button id="enter">Ausstellung betreten</button>
+    <p class="subtitle">Computer: WASD bewegen · Maus umsehen · E anklicken · Esc Maus lösen<br>
+      Touch: linker Joystick bewegen · rechte Bildschirmhälfte umsehen · Info-Punkte antippen</p>
+  </div>
+</div>
+<div id="hint">Erkunde den Raum frei · Suche nach den leuchtenden Zeichen</div>
+<div id="panel"><button id="close">×</button><h2 id="ptitle"></h2><div id="ptext"></div></div>
+<div id="controls">WASD / Pfeile: gehen · Maus: umsehen · E: ansehen · Mausrad: Gehgeschwindigkeit</div>
+<div id="crosshair"></div>
+<div id="joy"><div id="knob"></div></div><div id="lookzone"></div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x17201d);
+scene.fog = new THREE.FogExp2(0x9aa596, 0.012);
+const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, 0.1, 300);
+camera.position.set(0,1.7,11);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xb8c7b7,0x24221d,1.15));
+const sun = new THREE.DirectionalLight(0xffe5b0,2.0);
+sun.position.set(10,18,4); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+const cold = new THREE.PointLight(0x9aa9b5,45,22); cold.position.set(-10,5,0); scene.add(cold);
+const warm = new THREE.PointLight(0xffd58a,70,34); warm.position.set(10,7,-4); scene.add(warm);
+
+const mat=(color,roughness=0.9)=>new THREE.MeshStandardMaterial({color,roughness});
+const stone=mat(0x626969), dark=mat(0x303638), wood=mat(0x694b32), leaf=mat(0x315b3c),
+      flower=mat(0xe5c78a), gold=mat(0xd3b46d), paper=mat(0xede0bd), white=mat(0xf7e9c7);
+function box(x,y,z,sx,sy,sz,m,group=scene) {
+  const o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);
+  o.position.set(x,y,z); o.castShadow=true; o.receiveShadow=true; group.add(o); return o;
+}
+function cylinder(x,y,z,r1,r2,h,m,group=scene) {
+  const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,12),m);
+  o.position.set(x,y,z); o.castShadow=true; group.add(o); return o;
+}
+function sphere(x,y,z,r,m,group=scene) {
+  const o=new THREE.Mesh(new THREE.SphereGeometry(r,10,8),m);
+  o.position.set(x,y,z); o.castShadow=true; group.add(o); return o;
+}
+// Long gallery: grey, rigid world at left; nature gradually overtakes the centre.
+box(0,-0.18,0,42,.35,30,mat(0x4c514d));
+box(-10,3,-15,22,6,.5,dark); box(-21,3,0,.5,6,30,dark);
+box(21,3,0,.5,6,30,mat(0x52614d));
+for(let x=-20;x<=20;x+=4) box(x,3,-14.7,.12,6,.12,mat(0x6f7773));
+for(let x=-19;x<0;x+=4) box(x,0.22,0,3.2,.18,3,mat(0x555b5a));
+box(-13,1.1,-5,3.2,.18,1.4,wood);
+for(let i=0;i<5;i++) box(-14+i*.42,1.28,-5,.32,.18,.45,mat(0x928e7f));
+cylinder(-11.6,1.4,-5,.12,.12,.55,gold);
+box(-13,1.35,-5.9,.8,.06,.45,paper);
+
+// Organic ground begins to invade the rectilinear zone.
+for(let i=0;i<70;i++){
+  const x=-8+Math.random()*28, z=-12+Math.random()*24;
+  const h=.45+Math.random()*1.7;
+  cylinder(x,h/2,z,.06,.025,h,leaf);
+  sphere(x,h,z,.2+Math.random()*.3, i%4?leaf:flower);
+}
+// Italian cypress-like trees and loose canopy.
+for(const [x,z,h] of [[5,-7,5],[10,-11,6],[16,-8,5],[18,3,6],[7,8,4],[13,11,5]]){
+  cylinder(x,h/2,z,.23,.14,h,wood);
+  const crown=new THREE.Mesh(new THREE.ConeGeometry(1.5,h*.52,9),leaf);
+  crown.position.set(x,h*.77,z); crown.castShadow=true; scene.add(crown);
+}
+for(let i=0;i<90;i++){
+  const x=2+Math.random()*18,z=-12+Math.random()*24;
+  const f=sphere(x,.18+Math.random()*.12,z,.09, i%3?flower:gold);
+  f.scale.set(1,.5,1);
+}
+// Walkable, meandering path.
+const pathMat=mat(0xb9a77b);
+for(let i=0;i<18;i++){
+  const x=-5+i*1.25, z=4+Math.sin(i*.48)*2.4;
+  const p=box(x,.03,z,1.15,.06,1.5,pathMat);
+  p.rotation.y=Math.sin(i*.48)*.35;
+}
+// Fountain: basin, water-like surface, central column.
+cylinder(2,.18,1,1.35,1.5,.35,stone);
+cylinder(2,.4,1,.88,.88,.12,mat(0x718e88));
+cylinder(2,.85,1,.18,.25,.85,stone);
+cylinder(2,1.34,1,.62,.25,.24,stone);
+const water=mat(0x78b2af,.2); water.transparent=true; water.opacity=.8;
+cylinder(2,1.47,1,.5,.5,.04,water);
+const fountainLight=new THREE.PointLight(0x9ddbd2,8,8); fountainLight.position.set(2,2,1); scene.add(fountainLight);
+
+// Violin displayed on a mossy natural plinth, built from simple 3D shapes.
+cylinder(9,.45,-2,1.1,1.3,.75,wood);
+for(let i=0;i<18;i++) sphere(9+(Math.random()-.5)*1.5,.85,-2+(Math.random()-.5)*1.5,.22,leaf);
+const violin=new THREE.Group(); violin.position.set(9,1.45,-2); violin.rotation.z=.15; scene.add(violin);
+const bodyMat=mat(0x8d4b26,.45);
+const lower=new THREE.Mesh(new THREE.SphereGeometry(.42,18,14),bodyMat); lower.scale.set(.77,1.05,.2); violin.add(lower);
+const upper=new THREE.Mesh(new THREE.SphereGeometry(.31,18,14),bodyMat); upper.position.y=.53; upper.scale.set(.8,.72,.2); violin.add(upper);
+box(9,0,0,.01,.01,.01,wood,violin); // tiny anchor; actual neck below
+const neck=box(0,1.02,0,.12,.85,.1,wood,violin); neck.rotation.z=-.05;
+const finger=box(0,1.35,.02,.16,.52,.04,dark,violin);
+for(let i=0;i<4;i++){
+ const s=box(-.19+i*.13,.1,.205,.018,.58,.012,gold,violin); s.rotation.z=-.28;
+}
+for(const y of [.25,.72]){
+ const f=new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape().moveTo(-.06,0).quadraticCurveTo(-.16,.1,-.05,.18).quadraticCurveTo(0,.1,.05,.18).quadraticCurveTo(.16,.1,.06,0).lineTo(-.06,0)),gold);
+ f.position.set(0,y,.21); violin.add(f);
+}
+
+// Rose arch and Aurelie's idealised garden.
+for(const x of [14,18]) cylinder(x,2.3,-4,.14,.14,4.6,white);
+const arch=new THREE.Mesh(new THREE.TorusGeometry(2, .16, 8, 24, Math.PI),white);
+arch.position.set(16,4.55,-4); arch.rotation.z=Math.PI; scene.add(arch);
+for(let i=0;i<45;i++){
+ const x=13+Math.random()*6,z=-7+Math.random()*6;
+ cylinder(x,.6,z,.035,.02,1.2,leaf);
+ sphere(x,1.15,z,.22,i%2?white:flower);
+}
+const aurelieGlow=new THREE.PointLight(0xffedc0,75,18); aurelieGlow.position.set(16,5,-4); scene.add(aurelieGlow);
+box(16,.03,-4,7,.08,7,mat(0x99906c));
+
+// Empty, misty future beyond the garden; the path intentionally ends without a destination.
+const mist=new THREE.Mesh(new THREE.PlaneGeometry(18,14),new THREE.MeshBasicMaterial({
+ color:0xd9dfd0,transparent:true,opacity:.24,side:THREE.DoubleSide}));
+mist.position.set(20,4,-12); scene.add(mist);
+const quote=makeTextPlane("„Wer in die Fremde will wandern,\\nDer muss mit den Liebsten gehn.“",4.5,1.2);
+quote.position.set(17,2.5,-9); quote.rotation.y=-.35; scene.add(quote);
+const question=makeTextPlane("Und jetzt?\\nIst der Taugenichts angekommen –\\noder beginnt seine Suche gerade erst?",7,1.6);
+question.position.set(21,2,-16); scene.add(question);
+
+function makeTextPlane(text,w,h){
+ const c=document.createElement('canvas'); c.width=1024;c.height=360;
+ const g=c.getContext('2d'); g.fillStyle='rgba(235,224,190,.94)';g.fillRect(0,0,1024,360);
+ g.strokeStyle='#7e704f';g.lineWidth=8;g.strokeRect(12,12,1000,336);
+ g.fillStyle='#332b20';g.textAlign='center';g.font='38px Georgia';
+ text.split('\\n').forEach((line,i)=>g.fillText(line,512,145+i*62));
+ const tex=new THREE.CanvasTexture(c);
+ const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));
+ return o;
+}
+
+// Birds crossing the boundary; they flap and drift, suggesting departure rather than a fixed endpoint.
+const birds=[];
+for(let i=0;i<7;i++){
+ const b=new THREE.Group();
+ const body=sphere(0,0,0,.12,mat(0x302f2b));
+ const l=box(-.2,0,0,.32,.035,.11,mat(0x302f2b),b);
+ const r=box(.2,0,0,.32,.035,.11,mat(0x302f2b),b);
+ b.position.set(-8+Math.random()*24,4+Math.random()*5,-5+Math.random()*15);
+ b.userData={phase:Math.random()*6,start:b.position.x};
+ scene.add(b); birds.push(b);
+}
+
+// Interactable markers and short, interpretive labels.
+const hotspots=[];
+function marker(x,y,z,title,text){
+ const g=new THREE.Group(); g.position.set(x,y,z);
+ const orb=new THREE.Mesh(new THREE.SphereGeometry(.18,16,12),new THREE.MeshBasicMaterial({color:0xf2d48b}));
+ g.add(orb);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.31,.025,6,24),new THREE.MeshBasicMaterial({color:0xffefc5}));
+ g.add(ring); scene.add(g); hotspots.push({obj:g,title,text});
+}
+marker(-13,1.8,-4,"1 · Der Aufbruch","Der Vater entlässt den Sohn in die Welt. Der Taugenichts verlässt die erwartete Ordnung – zunächst ohne ausgearbeiteten Lebensplan.");
+marker(-2,2,4,"2 · Wanderschaft","Der verschlungene Weg steht für neue Erfahrungen, Abzweigungen und Zufälle. Freiheit eröffnet Möglichkeiten, garantiert aber keine klare Orientierung.");
+marker(2,2.4,1,"3 · Der Springbrunnen","Das kreisende Wasser lässt sich als Bild von Kontinuität und innerer Mitte lesen. Es ist zugleich ein ruhiger Gegenpol zur unsteten Reise.");
+marker(9,2.8,-2,"Musik · Die Geige","Musik ist Ausdruck einer nicht zweckgebundenen Persönlichkeit. Sie verbindet den Taugenichts mit Natur und Mitmenschen – und macht sein romantisches Selbstbild hörbar.");
+marker(16,2.4,-4,"4 · Sehnsucht nach Aurelie","Der lichte Garten zeigt Aurelie auch als Idealbild des Taugenichts. Seine Liebe ist erfüllend, bleibt aber von Projektion und Verklärung geprägt.");
+marker(19,2,-12,"5 · Erfüllung?","Die gemeinsame Reise nach Italien öffnet eine Zukunft, statt die Selbstfindung endgültig abzuschließen. Glück und Freiheit sind möglich; die Frage nach seiner Eigenständigkeit bleibt offen.");
+marker(-16,2,-10,"Werk & Epoche","Die Novelle wurde 1822/23 fertiggestellt und 1826 veröffentlicht. Sie wird der Spätromantik zugeordnet: Das romantische Ideal des freien, gefühlsbetonten Künstlers steht dem bürgerlichen „Philister“ gegenüber.");
+
+const raycaster=new THREE.Raycaster();
+const mouse=new THREE.Vector2(0,0);
+let yaw=0,pitch=0,move={x:0,y:0},speed=5,locked=false;
+const keys={};
+const panel=document.querySelector('#panel');
+function showInfo(h){document.querySelector('#ptitle').textContent=h.title;
+ document.querySelector('#ptext').textContent=h.text;panel.style.display='block';}
+document.querySelector('#close').onclick=()=>panel.style.display='none';
+function checkHotspot(){
+ raycaster.setFromCamera(mouse,camera);
+ const hits=raycaster.intersectObjects(hotspots.map(h=>h.obj),true);
+ if(hits.length){
+  let o=hits[0].object; while(o.parent && !hotspots.some(h=>h.obj===o)) o=o.parent;
+  const h=hotspots.find(h=>h.obj===o); if(h) showInfo(h);
+ }
+}
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')checkHotspot();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+addEventListener('wheel',e=>{speed=Math.max(2,Math.min(9,speed-e.deltaY*.002));});
+renderer.domElement.addEventListener('click',()=>{if(!locked && matchMedia('(pointer:fine)').matches) renderer.domElement.requestPointerLock();});
+document.addEventListener('pointerlockchange',()=>locked=document.pointerLockElement===renderer.domElement);
+document.addEventListener('mousemove',e=>{if(locked){yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;
+ pitch=Math.max(-1.25,Math.min(1.25,pitch));}});
+renderer.domElement.addEventListener('pointerdown',e=>{
+ if(matchMedia('(pointer:coarse)').matches){mouse.x=e.clientX/innerWidth*2-1;mouse.y=-(e.clientY/innerHeight)*2+1;checkHotspot();}
+});
+
+// Touch joystick for walking; drag on right side to look around.
+const joy=document.querySelector('#joy'), knob=document.querySelector('#knob');
+let joyId=null, lookId=null, lastX=0,lastY=0;
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);});
+joy.addEventListener('pointermove',e=>{if(e.pointerId!==joyId)return;
+ const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
+ const d=Math.min(42,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);
+ move.x=Math.cos(a)*d/42; move.y=Math.sin(a)*d/42;
+ knob.style.transform=`translate(${move.x*38}px,${move.y*38}px)`;
+});
+function stopJoy(){joyId=null;move={x:0,y:0};knob.style.transform='';}
+joy.addEventListener('pointerup',stopJoy); joy.addEventListener('pointercancel',stopJoy);
+const lookzone=document.querySelector('#lookzone');
+lookzone.addEventListener('pointerdown',e=>{lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;lookzone.setPointerCapture(lookId);});
+lookzone.addEventListener('pointermove',e=>{if(e.pointerId!==lookId)return;
+ yaw-=(e.clientX-lastX)*.004; pitch-=(e.clientY-lastY)*.004;
+ pitch=Math.max(-1.2,Math.min(1.2,pitch));lastX=e.clientX;lastY=e.clientY;});
+lookzone.addEventListener('pointerup',()=>lookId=null);
+
+document.querySelector('#enter').onclick=()=>{
+ document.querySelector('#intro').style.display='none';
+ if(matchMedia('(pointer:fine)').matches) renderer.domElement.requestPointerLock();
+};
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.05);
+ camera.rotation.order='YXZ'; camera.rotation.y=yaw; camera.rotation.x=pitch;
+ let forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-move.y;
+ let side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+move.x;
+ const dir=new THREE.Vector3(side,0,-forward);
+ if(dir.lengthSq()>0) dir.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),yaw);
+ camera.position.addScaledVector(dir,speed*dt);
+ camera.position.x=THREE.MathUtils.clamp(camera.position.x,-19.5,20.5);
+ camera.position.z=THREE.MathUtils.clamp(camera.position.z,-13.5,13.5);
+ camera.position.y=1.7;
+ const t=clock.elapsedTime;
+ birds.forEach(b=>{
+   b.position.x+=dt*(.65+((b.userData.phase%1)*.5));
+   if(b.position.x>20)b.position.x=-11;
+   b.position.y+=Math.sin(t*2+b.userData.phase)*.002;
+   b.children[1].rotation.z=Math.sin(t*9+b.userData.phase)*.55;
+   b.children[2].rotation.z=-Math.sin(t*9+b.userData.phase)*.55;
+ });
+ hotspots.forEach(h=>{h.obj.children[1].rotation.z+=dt*.7;});
+ renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
